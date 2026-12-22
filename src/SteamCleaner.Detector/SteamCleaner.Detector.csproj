@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>SteamCleaner.Detector</RootNamespace>
+    <AssemblyName>SteamCleanerDetetor</AssemblyName>
+    <ApplicationIcon>..\..\SteamCleaner\noun_131514_cc.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Runtime.Serialization" />
+    <!-- Compiled in rather than referenced, so the program is one file with nothing to install. -->
+    <Compile Include="..\SteamCleaner.Core\**\*.cs" Exclude="..\SteamCleaner.Core\obj\**;..\SteamCleaner.Core\bin\**" LinkBase="Core" />
+  </ItemGroup>
+</Project>

@@ -111,3 +111,9 @@ Backup*/
 UpgradeLog*.XML
 
 Installer/*setup.exe
+
+# SDK build output
+src/**/bin/
+src/**/obj/
+tests/**/bin/
+tests/**/obj/
