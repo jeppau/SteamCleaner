@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using SteamCleaner.Core.Cleanup;
 using SteamCleaner.Core.Launchers;
 
 namespace SteamCleaner.Core.Tests
@@ -36,6 +37,7 @@ namespace SteamCleaner.Core.Tests
     {
         private const RegistryRoot M32 = RegistryRoot.Machine32;
         private const RegistryRoot M64 = RegistryRoot.Machine64;
+        private const string Common = SteamRoot + @"\steamapps\common\";
         private const string SteamRoot = @"C:\Program Files (x86)\Steam";
 
         // Steam
@@ -243,7 +245,198 @@ namespace SteamCleaner.Core.Tests
             True(!methods.Any(m => forbidden.Any(f => m.StartsWith(f, StringComparison.Ordinal))), "ISystemView só lê");
         }
 
+        // Cleaning rules: games that the old program damaged, as reported on GitHub
+
+        public static void Keeps_Deathsmiles_default_exe_issue_70()
+        {
+            var pc = CleanPc("Deathsmiles");
+            pc.Sized(Common + @"Deathsmiles\default.exe", 9).Sized(Common + @"Deathsmiles\_CommonRedist\DirectX\Jun2010\Apr2005_d3dx9_25_x64.cab", 5);
+            Marked(Plan(pc), @"Deathsmiles\_CommonRedist\DirectX\Jun2010\Apr2005_d3dx9_25_x64.cab");
+        }
+
+        public static void Keeps_games_whose_names_contain_old_keywords()
+        {
+            foreach (var name in new[] { "Marvel's Spider-Man Miles Morales", "VHS Color Retro Racer Miles Challenge",
+                "Tech Support Error Unknown", "Installer Simulator", "Redist", "DirectX" })
+            {
+                var pc = CleanPc(name);
+                pc.Sized(Common + name + @"\Jogo.exe", 9).Sized(Common + name + @"\setup.exe", 9)
+                    .Sized(Common + name + @"\dados\sons.cab", 9).Sized(Common + name + @"\vcredist_x64.exe", 9);
+                Marked(Plan(pc));
+            }
+        }
+
+        public static void Keeps_Penumbra_whose_game_lives_in_a_redist_folder_issues_32_and_51()
+        {
+            const string game = "Penumbra Black Plague";
+            var pc = CleanPc(game);
+            foreach (var file in new[] { "Penumbra.exe", @"sounds\a.ogg", "OpenAL32.dll", "resources.cfg" })
+                pc.Sized(Common + game + @"\redist\" + file, 9);
+            pc.Sized(Common + game + @"\redist\oalinst.exe", 5);
+            Marked(Plan(pc), game + @"\redist\oalinst.exe");
+        }
+
+        public static void Keeps_Left_4_Dead_2_add_on_support_and_EA_help_files_issue_45()
+        {
+            var pc = CleanPc("left 4 dead 2 Add-on Support");
+            pc.Sized(Common + @"left 4 dead 2 Add-on Support\bin\vpk.exe", 9)
+                .Sized(Common + @"left 4 dead 2 Add-on Support\Support\EA Help\en-us.html", 9)
+                .Sized(Common + @"left 4 dead 2 Add-on Support\Support\eula.rtf", 9)
+                .Sized(Common + @"left 4 dead 2 Add-on Support\Support\vcredist_x86.exe", 5);
+            Marked(Plan(pc), @"left 4 dead 2 Add-on Support\Support\vcredist_x86.exe");
+        }
+
+        public static void Keeps_Assassins_Creed_videos_from_Ubisoft_issue_52()
+        {
+            const string client = @"C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher";
+            const string game = client + @"\games\Assassin's Creed";
+            var pc = new FakeSystem().Reg(M32, @"SOFTWARE\Ubisoft\Launcher", "InstallDir", client)
+                .Sized(game + @"\Videos\intro.bik", 9).Sized(game + @"\Support\Videos\intro.bik", 9).Sized(game + @"\Support\manual.pdf", 9)
+                .Sized(game + @"\Support\DirectX\DXSETUP.exe", 5);
+            var plan = Plan(pc);
+            True(plan.Items.Count == 1 && plan.Items[0].Path.EndsWith("DXSETUP.exe"), string.Join(" | ", plan.Items.Select(i => i.Path)));
+        }
+
+        public static void Keeps_GTA_V_social_club_installer_issue_53()
+        {
+            var pc = CleanPc("Grand Theft Auto V");
+            pc.Sized(Common + @"Grand Theft Auto V\Installers\Social-Club-Setup.exe", 9)
+                .Sized(Common + @"Grand Theft Auto V\Installers\Rockstar-Games-Launcher.exe", 9)
+                .Sized(Common + @"Grand Theft Auto V\GTA5.exe", 9)
+                .Sized(Common + @"Grand Theft Auto V\Installers\vcredist_x64.exe", 5);
+            Marked(Plan(pc), @"Grand Theft Auto V\Installers\vcredist_x64.exe");
+        }
+
+        public static void Marks_the_real_directx_files_of_The_Talos_Principle_but_not_its_script_issue_18()
+        {
+            const string folder = @"The Talos Principle\_CommonRedist\DirectX\Jun2010\";
+            var installers = new[] { "Apr2006_MDX1_x86_Archive.cab", "APR2007_xinput_x64.cab", "Aug2009_D3DCompiler_42_x86.cab",
+                "DEC2006_XACT_x64.cab", "DSETUP.dll", "dsetup32.dll", "dxdllreg_x86.cab", "DXSETUP.exe", "dxupdate.cab",
+                "Feb2010_X3DAudio_x86.cab", "Mar2009_XAudio_x64.cab", "Oct2005_xinput_x86.cab" };
+            var pc = CleanPc("The Talos Principle");
+            foreach (var file in installers.Concat(new[] { "installscript.vdf" })) pc.Sized(Common + folder + file, 5);
+            Marked(Plan(pc), installers.Select(f => folder + f).ToArray());
+        }
+
+        public static void A_game_never_opened_is_not_suggested()
+        {
+            var pc = SteamPc("\"libraryfolders\"\n{\n}\n");
+            pc.File(SteamRoot + @"\steamapps\appmanifest_1.acf", "\"AppState\"{\"appid\" \"1\" \"name\" \"Novo\" \"installdir\" \"Novo\" \"LastPlayed\" \"0\"}")
+                .Sized(Common + @"Novo\_CommonRedist\vcredist\2015\vc_redist.x64.exe", 7);
+            var plan = Plan(pc);
+            True(plan.Items.Count == 1 && !plan.Items[0].Suggested && plan.SuggestedSize == 0 && plan.ReviewSize == 7, "só para rever");
+        }
+
+        // Cleaning rules: what should be found
+
+        public static void Finds_known_installers_deep_inside_a_game()
+        {
+            var found = new[]
+            {
+                @"Jogo\_CommonRedist\vcredist\2012\vcredist_x86.exe", @"Jogo\_CommonRedist\vcredist\2022\VC_redist.x64.exe",
+                @"Jogo\_CommonRedist\DotNet\4.0\dotNetFx40_Full_x86_x64.exe", @"Jogo\_CommonRedist\DotNet\4.7\NDP47-KB3186497-x86-x64-AllOS-ENU.exe",
+                @"Jogo\_CommonRedist\PhysX\9.12\PhysX-9.12.1031-SystemSoftware.msi", @"Jogo\_CommonRedist\XNA\4.0\xnafx40_redist.msi",
+                @"Jogo\Engine\Extras\Redist\en-us\UE4PrereqSetup_x64.exe", @"Jogo\Engine\Extras\Redist\en-us\UEPrereqSetup_x64.exe"
+            };
+            var kept = new[]
+            {
+                @"Jogo\vcredist_x64.exe", @"Jogo\_CommonRedist\vcredist\2012\vcredist_x86.exe.bak", @"Jogo\_CommonRedist\meu_vcredist_x86_mod.exe",
+                @"Jogo\Redist\Jogo.exe", @"Jogo\Redist\dados.cab", @"Jogo\PhysX\PhysXCore.dll", @"Jogo\Support\Setup.exe",
+                @"Jogo\_CommonRedist\EasyAntiCheat\EasyAntiCheat_Setup.exe", @"Jogo\bin\dxcompiler.dll"
+            };
+            var pc = CleanPc("Jogo");
+            foreach (var file in found.Concat(kept)) pc.Sized(Common + file, 3);
+            Marked(Plan(pc), found);
+        }
+
+        public static void Ea_installers_are_only_for_review()
+        {
+            var pc = new FakeSystem();
+            EaGame(pc, @"C:\Program Files\EA Games\Battlefield");
+            pc.Sized(@"C:\Program Files\EA Games\Battlefield\__Installer\vc\vc2015\redist\vc_redist.x64.exe", 5)
+                .Sized(@"C:\Program Files\EA Games\Battlefield\__Installer\Touchup.exe", 5);
+            var plan = Plan(pc);
+            True(plan.Items.Count == 1 && !plan.Items[0].Suggested, "um ficheiro, para rever");
+        }
+
+        public static void Finds_steam_caches_downloads_and_leftovers()
+        {
+            const string apps = SteamRoot + @"\steamapps\";
+            var pc = CleanPc("Jogo");
+            pc.Sized(Common + @"Jogo\Jogo.exe", 50).Sized(apps + @"shadercache\1\fozpipelinesv4\a.foz", 100)
+                .Sized(apps + @"shadercache\999\a.foz", 10).Sized(apps + @"downloading\1\x", 20).Sized(apps + @"downloading\state_1_2.patch", 5)
+                .Sized(Common + @"Jogo Antigo\save.dat", 30).Sized(Common + @"Steamworks Shared\_CommonRedist\vcredist\2012\vcredist_x86.exe", 40)
+                .Sized(Common + @"Steam Controller Configs\a.vdf", 5).Folder(Common + "Pasta Vazia")
+                .Sized(apps + @"workshop\content\1\5\mod.vpk", 60).Sized(apps + @"workshop\content\999\5\mod.vpk", 70);
+            var plan = Plan(pc);
+            var actual = plan.Items.Select(i => i.Kind + " " + i.Path.Substring(apps.Length) + " " + i.Size + (i.Suggested ? " s" : " r")).OrderBy(x => x, StringComparer.Ordinal);
+            var expected = new[] { @"Downloads downloading\1 20 r", @"Leftovers common\Jogo Antigo 30 r", @"Leftovers workshop\content\999 70 r",
+                @"ShaderCache shadercache\1 100 s", @"ShaderCache shadercache\999 10 s" };
+            True(actual.SequenceEqual(expected), string.Join(" | ", actual));
+        }
+
+        public static void Does_not_call_anything_a_leftover_when_steam_cannot_be_fully_read()
+        {
+            // The same folder is a leftover with a healthy Steam and must be ignored in each broken case.
+            Func<FakeSystem, bool> leftover = pc => Plan(pc.Sized(Common + @"Outro\x", 5)).Items.Any(i => i.Kind == CleanupKind.Leftovers);
+            True(leftover(CleanPc("Jogo")), "com tudo legível é um resto");
+            True(!leftover(CleanPc("Jogo").File(SteamRoot + @"\steamapps\appmanifest_2.acf", "\"AppState\"{\"appid\" \"2\"")), "registo cortado");
+            var blocked = SteamRoot + @"\steamapps\appmanifest_2.acf";
+            True(!leftover(CleanPc("Jogo").File(blocked, "x").Block(blocked)), "registo bloqueado");
+            var missing = SteamPc("\"libraryfolders\"{\"1\"{\"path\" \"G:\\\\Steam\"}}");
+            SteamGame(missing, SteamRoot, "1", "Jogo");
+            True(!leftover(missing), "disco desligado");
+            var damaged = SteamPc("lixo");
+            SteamGame(damaged, SteamRoot, "1", "Jogo");
+            True(!leftover(damaged), "lista danificada");
+        }
+
+        public static void Never_follows_links_out_of_a_game()
+        {
+            var pc = CleanPc("Jogo");
+            pc.Link(Common + @"Jogo\Redist").Sized(Common + @"Jogo\Redist\vcredist_x64.exe", 5)
+                .Link(SteamRoot + @"\steamapps\shadercache\1").Sized(SteamRoot + @"\steamapps\shadercache\1\a", 5);
+            Marked(Plan(pc));
+        }
+
+        public static void Survives_a_folder_without_access_and_leaves_xbox_alone()
+        {
+            var pc = CleanPc("Jogo");
+            pc.Sized(Common + @"Jogo\Redist\vcredist_x64.exe", 5).Folder(Common + @"Jogo\Segredo").Block(Common + @"Jogo\Segredo")
+                .Sized(@"C:\XboxGames\Halo\Content\Redist\vcredist_x64.exe", 5);
+            var plan = Plan(pc);
+            Marked(plan, @"Jogo\Redist\vcredist_x64.exe");
+            True(plan.Notes.Any(n => n.Contains("Segredo")) && plan.Notes.Any(n => n.Contains("Xbox")), string.Join(" | ", plan.Notes));
+        }
+
+        public static void The_simulation_report_is_readable()
+        {
+            var pc = CleanPc("Jogo");
+            pc.Sized(Common + @"Jogo\Redist\vcredist_x64.exe", 3 << 20);
+            var reports = new LauncherScanner(pc).Scan();
+            var text = ReportText.Build(reports, null, CleanupPlanner.Build(pc, reports));
+            True(text.Contains("nada foi apagado") && text.Contains("Sugerido: 3 MB") && text.Contains("vcredist_x64.exe"), text);
+            True(ReportText.Size(23L * (1 << 30) / 10) == "2,3 GB", ReportText.Size(23L * (1 << 30) / 10));
+        }
+
         // Helpers
+
+        private static FakeSystem CleanPc(string game)
+        {
+            var pc = SteamPc("\"libraryfolders\"\n{\n}\n");
+            SteamGame(pc, SteamRoot, "1", game);
+            return pc;
+        }
+
+        private static CleanupPlan Plan(ISystemView system) => CleanupPlanner.Build(system, new LauncherScanner(system).Scan());
+
+        /// <summary>Exactly these files, given relative to steamapps\common, and nothing else.</summary>
+        private static void Marked(CleanupPlan plan, params string[] expected)
+        {
+            var actual = plan.Items.Select(i => i.Path).OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
+            True(actual.SequenceEqual(expected.Select(p => Common + p).OrderBy(p => p, StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase),
+                "marcado: " + string.Join(" | ", actual));
+        }
 
         private sealed class Broken : ILauncher
         {

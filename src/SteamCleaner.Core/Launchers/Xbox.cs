@@ -9,7 +9,9 @@ namespace SteamCleaner.Core.Launchers
     {
         private const uint GamingRootMagic = 0x58424752; // "RGBX"
 
-        public string Name => "Xbox";
+        public const string LauncherName = "Xbox";
+
+        public string Name => LauncherName;
 
         public void Detect(ISystemView system, LauncherReport report)
         {

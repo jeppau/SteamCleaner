@@ -2,7 +2,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <RootNamespace>SteamCleaner.Detector</RootNamespace>
-    <AssemblyName>SteamCleanerDetetor</AssemblyName>
+    <AssemblyName>SteamCleanerSimulador</AssemblyName>
     <ApplicationIcon>..\..\SteamCleaner\noun_131514_cc.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>

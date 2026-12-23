@@ -13,6 +13,7 @@ namespace SteamCleaner.Core.Tests
         private readonly HashSet<string> folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, Dictionary<string, string>> registry =
             new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> links = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> blocked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public List<string> Drives { get; } = new List<string> { @"C:\" };
@@ -82,6 +83,24 @@ namespace SteamCleaner.Core.Tests
             Check(directory);
             return folders.Where(f => Same(WinPath.Parent(f), directory)).ToList();
         }
+
+        public IReadOnlyList<FileEntry> GetFileSizes(string directory)
+        {
+            Check(directory);
+            return files.Where(f => Same(WinPath.Parent(f.Key), directory))
+                .Select(f => new FileEntry(f.Key, f.Value.Length)).ToList();
+        }
+
+        public bool IsLink(string directory) => links.Contains(WinPath.Normalize(directory));
+
+        public FakeSystem Link(string path)
+        {
+            Folder(path);
+            links.Add(WinPath.Normalize(path));
+            return this;
+        }
+
+        public FakeSystem Sized(string path, int size) => File(path, new byte[size]);
 
         public IReadOnlyList<string> GetDrives() => Drives;
 

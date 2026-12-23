@@ -56,6 +56,15 @@ namespace SteamCleaner.Core
         public IReadOnlyList<string> GetDirectories(string directory)
             => Directory.Exists(directory) ? Directory.GetDirectories(directory) : new string[0];
 
+        public IReadOnlyList<FileEntry> GetFileSizes(string directory)
+            => new DirectoryInfo(directory).GetFiles()
+                .Where(f => (f.Attributes & FileAttributes.ReparsePoint) == 0)
+                .Select(f => new FileEntry(f.FullName, f.Length))
+                .ToList();
+
+        public bool IsLink(string directory)
+            => (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0;
+
         public IReadOnlyList<string> GetDrives()
             => DriveInfo.GetDrives()
                 .Where(d => (d.DriveType == DriveType.Fixed || d.DriveType == DriveType.Removable) && d.IsReady)
