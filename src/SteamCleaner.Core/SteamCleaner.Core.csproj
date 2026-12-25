@@ -5,5 +5,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="SteamCleaner.Core.Tests" />
     <Reference Include="System.Runtime.Serialization" />
+    <Reference Include="System.Xml" />
+    <Reference Include="System.Xml.Linq" />
   </ItemGroup>
 </Project>

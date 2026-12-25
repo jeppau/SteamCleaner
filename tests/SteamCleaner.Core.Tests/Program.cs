@@ -109,6 +109,25 @@ namespace SteamCleaner.Core.Tests
             Names(Detect(new Epic(), pc), "Ação");
         }
 
+        public static void Epic_reads_the_new_launcher_of_december_2026()
+        {
+            const string root = @"C:\Users\Ana\AppData\Local\com.epicgames.eglv2\";
+            Func<string, string, string, string> line = (id, dir, extra) => "{\"installationId\":\"" + id + "\",\"complete\":true,\"dir\":\"" + dir +
+                "\",\"platform\":\"Windows\",\"namespace\":\"ns" + id + "\",\"itemId\":\"i" + id + "\",\"artifactId\":\"a" + id + "\",\"tags\":[]" + extra + "}\n";
+            var pc = new FakeSystem().Folder(@"D:\Jogos\Epic Games\DarkestDungeonII").Folder(@"D:\Novo\PhantomBrigade").Folder(@"D:\Jogos\Epic Games\Apagado")
+                .Folder(@"C:\Program Files (x86)\Epic Games\Epic Online Services").Folder(@"D:\Jogos\Epic Games\A descarregar")
+                .File(root + "installations.jsonl", "{\"version\":1,\"writtenAt\":1,\"entries\":3}\n" + line("1", "D:/Jogos/Epic Games/DarkestDungeonII", "") +
+                    line("2", "D:/Antigo/PhantomBrigade", "") + line("3", "D:/Jogos/Epic Games/Apagado", "") + line("2", "D:/Novo/PhantomBrigade", "") +
+                    line("3", "D:/Jogos/Epic Games/Apagado", ",\"deleted\":true") + line("4", "C:/Program Files (x86)/Epic Games/Epic Online Services", "") +
+                    line("5", "D:/Jogos/Epic Games/A descarregar", ",\"pendingVersion\":\"2\"") + "{\"installationId\":\"6\",\"dir\":\"D:/Jo")
+                .File(root + @"cache\prod\catalog-cache.json", "{\"version\":3,\"items\":{\"ns1/i1:PT\":{\"at\":1,\"item\":{\"id\":\"i1\",\"namespace\":\"ns1\",\"title\":\"Darkest Dungeon® II\",\"keyImages\":[{\"url\":\"x\"}]}},\"z\":{\"item\":null}}}");
+            var report = Detect(new Epic(), pc);
+            Names(report, "A descarregar", "Darkest Dungeon® II", "PhantomBrigade");
+            True(report.Leftovers.Count == 0 && report.Notes.Count == 1, "sem restos nem avisos: " + string.Join(" | ", report.Notes));
+            pc.File(root + @"cache\prod\catalog-cache.json", "{estragado");
+            Names(Detect(new Epic(), pc), "A descarregar", "DarkestDungeonII", "PhantomBrigade");
+        }
+
         public static void Epic_uses_its_second_list_and_skips_the_unreal_engine()
         {
             var pc = new FakeSystem().Sized(@"D:\Epic\Hades\x64\Hades.exe", 1).Sized(@"D:\Epic\UE_5.0\Engine\UE.exe", 1)
@@ -120,7 +139,9 @@ namespace SteamCleaner.Core.Tests
         {
             var pc = new FakeSystem().Folder(@"D:\Jogos\Epic Games\Celeste\.egstore").Sized(@"D:\Jogos\Epic Games\Celeste\Celeste.exe", 1)
                 .Folder(@"D:\Jogos\Epic Games\Apagado\.egstore").Folder(@"D:\Jogos\Steam\steamapps\common\X\.egstore")
-                .Sized(@"D:\Jogos\Steam\steamapps\common\X\x.exe", 1).Folder(@"D:\Secreto").Block(@"D:\Secreto");
+                .Sized(@"D:\Jogos\Steam\steamapps\common\X\x.exe", 1).Folder(@"D:\Secreto").Block(@"D:\Secreto")
+                // From a real report: part of the launcher, not a game.
+                .Folder(@"C:\Program Files (x86)\Epic Games\Epic Online Services\.egstore").Sized(@"C:\Program Files (x86)\Epic Games\Epic Online Services\EOS.exe", 1);
             pc.Drives.Add(@"D:\");
             var report = Detect(new Epic(), pc);
             Names(report, "Celeste");

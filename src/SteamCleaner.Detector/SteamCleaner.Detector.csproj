@@ -12,6 +12,8 @@
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Runtime.Serialization" />
+    <Reference Include="System.Xml" />
+    <Reference Include="System.Xml.Linq" />
     <!-- Compiled in rather than referenced, so the program is one file with nothing to install. -->
     <Compile Include="..\SteamCleaner.Core\**\*.cs" Exclude="..\SteamCleaner.Core\obj\**;..\SteamCleaner.Core\bin\**" LinkBase="Core" />
   </ItemGroup>

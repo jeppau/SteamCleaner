@@ -5,14 +5,16 @@ using System.Linq;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Text;
+using System.Xml;
+using System.Xml.Linq;
 using SteamCleaner.Core.Cleanup;
 
 namespace SteamCleaner.Core.Launchers
 {
     /// <summary>
-    ///     Epic keeps its records in more than one place and the registry may point at a folder that is gone,
-    ///     so every known place is read. If none knows a game, the drives are searched for the .egstore folder
-    ///     that Epic puts inside each game.
+    ///     The launcher released in December 2026 keeps its games in %LOCALAPPDATA%\com.epicgames.eglv2 and deletes
+    ///     the records of the old one, so both generations are read. If none knows a game, the drives are searched
+    ///     for the .egstore folder that Epic puts inside each game.
     /// </summary>
     public sealed class Epic : ILauncher
     {
@@ -22,7 +24,9 @@ namespace SteamCleaner.Core.Launchers
         private static readonly string[] NeverSearched =
         {
             "Windows", "Windows.old", "ProgramData", "Users", "Recovery", "System Volume Information", "WindowsApps",
-            "PerfLogs", "steamapps", "XboxGames"
+            "PerfLogs", "steamapps", "XboxGames",
+            // A part of the launcher that is packed like a game.
+            "Epic Online Services"
         };
 
         public string Name => "Epic Games";
@@ -32,16 +36,95 @@ namespace SteamCleaner.Core.Launchers
             report.Installed = new[] { RegistryRoot.Machine32, RegistryRoot.Machine64, RegistryRoot.CurrentUser }
                 .Any(r => system.GetRegistrySubKeys(r, @"SOFTWARE\Epic Games").Count > 0);
 
-            foreach (var folder in ManifestFolders(system)) ReadManifests(system, folder, report);
+            var missing = new List<string>();
+            ReadNewLauncher(system, WinPath.Combine(system.LocalAppData, "com.epicgames.eglv2"), report, missing);
+            foreach (var folder in ManifestFolders(system)) ReadManifests(system, folder, report, missing);
             ReadInstalledList(system,
-                WinPath.Combine(system.ProgramData, "Epic", "UnrealEngineLauncher", "LauncherInstalled.dat"), report);
+                WinPath.Combine(system.ProgramData, "Epic", "UnrealEngineLauncher", "LauncherInstalled.dat"), report, missing);
 
             if (report.Games.Count > 0) return;
+            foreach (var place in missing) report.Note("Não existe: " + place);
             foreach (var drive in system.GetDrives()) Search(system, drive, report, 1);
             report.Note(report.Games.Count > 0
                 ? "Os registos da Epic não tinham jogos; encontrei estes pela pasta " + Marker + "."
                 : "Também procurei nos discos pastas com " + Marker + ", sem resultado.");
             if (report.Games.Count > 0) report.Installed = true;
+        }
+
+        /// <summary>
+        ///     installations.jsonl is a log: a header, then one line each time an install changes. The last line of
+        ///     an install is how it stands now. Titles are in a separate cache.
+        /// </summary>
+        private static void ReadNewLauncher(ISystemView system, string root, LauncherReport report, List<string> missing)
+        {
+            var file = WinPath.Combine(root, "installations.jsonl");
+            if (!system.FileExists(file))
+            {
+                missing.Add(file);
+                return;
+            }
+            report.Installed = true;
+            var installs = new Dictionary<string, Install>();
+            try
+            {
+                foreach (var line in ReadText(system, file).Split('\n').Where(l => l.Trim().Length > 0))
+                {
+                    try
+                    {
+                        var install = ParseJson<Install>(line);
+                        if (install.installationId != null) installs[install.installationId] = install;
+                    }
+                    catch (Exception e) when (LauncherScanner.IsReadProblem(e))
+                    {
+                        // The launcher may be writing the last line at this moment.
+                    }
+                }
+            }
+            catch (Exception e) when (LauncherScanner.IsReadProblem(e))
+            {
+                report.Note("Não consegui ler " + file + ": " + e.Message);
+                return;
+            }
+
+            var current = installs.Values.Where(i => !i.deleted && !i.removed).ToList();
+            report.Note("Lista da Epic: " + file + " (" + current.Count + ")");
+            var titles = ReadTitles(system, WinPath.Combine(root, "cache", "prod", "catalog-cache.json"), report);
+            foreach (var install in current)
+            {
+                var path = WinPath.Normalize(install.dir);
+                if (path == null || IsUnrealEngine(install.artifactId) ||
+                    NeverSearched.Contains(WinPath.Name(path), StringComparer.OrdinalIgnoreCase)) continue;
+                titles.TryGetValue(install.@namespace + "/" + install.itemId, out var title);
+                // Listed even without a program inside: it may still be downloading.
+                if (system.DirectoryExists(path)) report.Add(title, path);
+                else report.Note("Pasta não encontrada: " + (title ?? install.artifactId) + " (" + path + ")");
+            }
+        }
+
+        private static Dictionary<string, string> ReadTitles(ISystemView system, string file, LauncherReport report)
+        {
+            var titles = new Dictionary<string, string>();
+            if (!system.FileExists(file)) return titles;
+            try
+            {
+                var data = Encoding.UTF8.GetBytes(ReadText(system, file));
+                using (var reader = JsonReaderWriterFactory.CreateJsonReader(data, XmlDictionaryReaderQuotas.Max))
+                {
+                    var items = XElement.Load(reader).Element("items");
+                    foreach (var item in items?.Elements().Select(e => e.Element("item")).Where(i => i != null) ??
+                                         Enumerable.Empty<XElement>())
+                    {
+                        var title = item.Element("title")?.Value;
+                        if (!string.IsNullOrWhiteSpace(title))
+                            titles[item.Element("namespace")?.Value + "/" + item.Element("id")?.Value] = title;
+                    }
+                }
+            }
+            catch (Exception e) when (LauncherScanner.IsReadProblem(e) || e is XmlException)
+            {
+                report.Note("Não consegui ler os nomes dos jogos da Epic; usei os das pastas.");
+            }
+            return titles;
         }
 
         private static IEnumerable<string> ManifestFolders(ISystemView system)
@@ -60,11 +143,11 @@ namespace SteamCleaner.Core.Launchers
             return folders.Where(f => f != null).Distinct(StringComparer.OrdinalIgnoreCase);
         }
 
-        private static void ReadManifests(ISystemView system, string folder, LauncherReport report)
+        private static void ReadManifests(ISystemView system, string folder, LauncherReport report, List<string> missing)
         {
             if (!system.DirectoryExists(folder))
             {
-                report.Note("Não existe: " + folder);
+                missing.Add(folder);
                 return;
             }
             report.Installed = true;
@@ -101,11 +184,11 @@ namespace SteamCleaner.Core.Launchers
             }
         }
 
-        private static void ReadInstalledList(ISystemView system, string file, LauncherReport report)
+        private static void ReadInstalledList(ISystemView system, string file, LauncherReport report, List<string> missing)
         {
             if (!system.FileExists(file))
             {
-                report.Note("Não existe: " + file);
+                missing.Add(file);
                 return;
             }
             report.Installed = true;
@@ -152,14 +235,29 @@ namespace SteamCleaner.Core.Launchers
         private static bool IsUnrealEngine(string appName)
             => appName != null && appName.StartsWith("UE_", StringComparison.OrdinalIgnoreCase);
 
-        private static T ReadJson<T>(ISystemView system, string file)
+        private static T ReadJson<T>(ISystemView system, string file) where T : class
+            => ParseJson<T>(ReadText(system, file));
+
+        /// <summary>The old launcher writes UTF-16 when a name has accents and plain text otherwise.</summary>
+        private static string ReadText(ISystemView system, string file)
         {
-            // Epic writes UTF-16 when a name has accents and plain text otherwise; the parser wants plain UTF-8.
-            string text;
             using (var reader = new StreamReader(new MemoryStream(system.ReadFile(file)), Encoding.UTF8, true))
-                text = reader.ReadToEnd();
-            using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(text)))
-                return (T) new DataContractJsonSerializer(typeof(T)).ReadObject(stream);
+                return reader.ReadToEnd();
+        }
+
+        private static T ParseJson<T>(string text) where T : class
+        {
+            try
+            {
+                using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(text)))
+                    return (T) new DataContractJsonSerializer(typeof(T)).ReadObject(stream) ??
+                           throw new SerializationException("conteúdo vazio");
+            }
+            catch (Exception e) when (!(e is SerializationException))
+            {
+                // Damaged text can surface as several kinds of exception.
+                throw new SerializationException("conteúdo danificado", e);
+            }
         }
 
         [DataContract]
@@ -169,6 +267,18 @@ namespace SteamCleaner.Core.Launchers
             [DataMember] public string InstallLocation = null;
             [DataMember] public string AppName = null;
             [DataMember] public string MainGameAppName = null;
+        }
+
+        [DataContract]
+        private sealed class Install
+        {
+            [DataMember] public string installationId = null;
+            [DataMember] public string dir = null;
+            [DataMember] public string @namespace = null;
+            [DataMember] public string itemId = null;
+            [DataMember] public string artifactId = null;
+            [DataMember] public bool deleted = false;
+            [DataMember] public bool removed = false;
         }
 
         [DataContract]
