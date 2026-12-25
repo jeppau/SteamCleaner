@@ -92,6 +92,49 @@ namespace SteamCleaner.Core.Tests
             Noted(report, "d.item");
         }
 
+        public static void Epic_is_found_when_the_registry_points_at_a_folder_that_is_gone()
+        {
+            var pc = new FakeSystem().Folder(@"D:\Jogos\Epic Games\Control")
+                .Reg(M32, @"SOFTWARE\Epic Games\EpicGamesLauncher", "AppDataPath", @"E:\Antigo\Epic\Data\")
+                .File(@"C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests\a.item", "{\"DisplayName\":\"Control\",\"InstallLocation\":\"D:\\\\Jogos\\\\Epic Games\\\\Control\",\"AppName\":\"Calluna\"}");
+            Names(Detect(new Epic(), pc), "Control");
+        }
+
+        public static void Epic_reads_utf16_manifests_and_the_folder_of_the_current_user()
+        {
+            var text = "{\"DisplayName\":\"Ação\",\"InstallLocation\":\"D:\\\\Epic\\\\Acao\",\"AppName\":\"A\"}";
+            var pc = new FakeSystem().Folder(@"D:\Epic\Acao")
+                .Reg(RegistryRoot.CurrentUser, @"SOFTWARE\Epic Games\EOS", "ModSdkMetadataDir", "E:/Dados/Manifests")
+                .File(@"E:\Dados\Manifests\a.item", Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes(text)).ToArray());
+            Names(Detect(new Epic(), pc), "Ação");
+        }
+
+        public static void Epic_uses_its_second_list_and_skips_the_unreal_engine()
+        {
+            var pc = new FakeSystem().Sized(@"D:\Epic\Hades\x64\Hades.exe", 1).Sized(@"D:\Epic\UE_5.0\Engine\UE.exe", 1)
+                .File(@"C:\ProgramData\Epic\UnrealEngineLauncher\LauncherInstalled.dat", "{\"InstallationList\":[{\"InstallLocation\":\"D:\\\\Epic\\\\Hades\",\"AppName\":\"Min\"},{\"InstallLocation\":\"D:\\\\Epic\\\\UE_5.0\",\"AppName\":\"UE_5.0\"}]}");
+            Names(Detect(new Epic(), pc), "Hades");
+        }
+
+        public static void Epic_searches_the_drives_when_its_lists_know_nothing()
+        {
+            var pc = new FakeSystem().Folder(@"D:\Jogos\Epic Games\Celeste\.egstore").Sized(@"D:\Jogos\Epic Games\Celeste\Celeste.exe", 1)
+                .Folder(@"D:\Jogos\Epic Games\Apagado\.egstore").Folder(@"D:\Jogos\Steam\steamapps\common\X\.egstore")
+                .Sized(@"D:\Jogos\Steam\steamapps\common\X\x.exe", 1).Folder(@"D:\Secreto").Block(@"D:\Secreto");
+            pc.Drives.Add(@"D:\");
+            var report = Detect(new Epic(), pc);
+            Names(report, "Celeste");
+            True(report.Leftovers.Single().Name == "Apagado", "resto separado");
+        }
+
+        public static void Epic_says_where_it_looked_when_it_finds_nothing()
+        {
+            var report = Detect(new Epic(), new FakeSystem());
+            Noted(report, @"Epic\EpicGamesLauncher\Data\Manifests");
+            Noted(report, "LauncherInstalled.dat");
+            Noted(report, ".egstore");
+        }
+
         // EA
 
         public static void Ea_finds_games_without_origin_whatever_the_studio()
@@ -127,7 +170,7 @@ namespace SteamCleaner.Core.Tests
 
         public static void Gog_reads_games_and_skips_add_ons()
         {
-            var pc = new FakeSystem().Folder(@"D:\GOG\Witcher 3")
+            var pc = new FakeSystem().Sized(@"D:\GOG\Witcher 3\bin\x64\witcher3.exe", 1)
                 .Reg(M32, @"SOFTWARE\GOG.com\Games\1", "gameName", "The Witcher 3").Reg(M32, @"SOFTWARE\GOG.com\Games\1", "path", @"D:\GOG\Witcher 3")
                 .Reg(M32, @"SOFTWARE\GOG.com\Games\2", "gameName", "Expansão").Reg(M32, @"SOFTWARE\GOG.com\Games\2", "path", @"D:\GOG\Witcher 3")
                 .Reg(M32, @"SOFTWARE\GOG.com\Games\2", "dependsOn", "1")
@@ -140,11 +183,36 @@ namespace SteamCleaner.Core.Tests
         public static void Ubisoft_reads_registry_and_its_own_games_folder()
         {
             const string client = @"C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher";
-            var pc = new FakeSystem().Folder(@"D:\Uplay\Far Cry 5").Folder(client + @"\games\Anno 1800")
+            var pc = new FakeSystem().Sized(@"D:\Uplay\Far Cry 5\bin\FarCry5.exe", 1).Sized(client + @"\games\Anno 1800\Bin\Win64\Anno1800.exe", 1)
                 .Reg(M32, @"SOFTWARE\Ubisoft\Launcher", "InstallDir", client + "\\")
                 .Reg(M32, @"SOFTWARE\Ubisoft\Launcher\Installs\1803", "InstallDir", "D:/Uplay/Far Cry 5/")
                 .Reg(M32, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Uplay Install 1803", "DisplayName", "Far Cry® 5");
             Names(Detect(new Ubisoft(), pc), "Anno 1800", "Far Cry® 5");
+        }
+
+        public static void Ubisoft_leftover_of_Far_Cry_3_is_not_a_game()
+        {
+            const string client = @"D:\Jogos\Ubisoft\Ubisoft Game Launcher";
+            var pc = new FakeSystem().Reg(M32, @"SOFTWARE\Ubisoft\Launcher", "InstallDir", client)
+                .Reg(M32, @"SOFTWARE\Ubisoft\Launcher\Installs\46", "InstallDir", client + "/games/Far Cry 3/")
+                .Sized(client + @"\games\Far Cry 3\data_win32\resto.dat", 50).Sized(client + @"\games\Far Cry 3\Support\vcredist_x86.exe", 5)
+                .Sized(client + @"\games\Anno 1800\Bin\Win64\Anno1800.exe", 9);
+            var report = Detect(new Ubisoft(), pc);
+            Names(report, "Anno 1800");
+            Noted(report, "Far Cry 3 já não está instalado");
+            var plan = Plan(pc);
+            True(plan.Items.Count == 1 && plan.Items[0].Kind == CleanupKind.Leftovers && !plan.Items[0].Suggested &&
+                 plan.Items[0].Path == client + @"\games\Far Cry 3" && plan.Items[0].Size == 55, string.Join(" | ", plan.Items.Select(i => i.Path)));
+        }
+
+        public static void A_leftover_that_holds_another_game_is_never_offered()
+        {
+            var game = new LauncherReport("A");
+            game.Add("Jogo", @"D:\Jogos\Tudo\Jogo");
+            var other = new LauncherReport("B");
+            var pc = new FakeSystem().Sized(@"D:\Jogos\Tudo\Jogo\dados.bin", 5);
+            other.AddIfInstalled(pc, "Tudo", @"D:\Jogos\Tudo");
+            True(other.Leftovers.Count == 1 && CleanupPlanner.Build(pc, new[] { game, other }).Items.Count == 0, "pasta com outro jogo");
         }
 
         // Battle.net
@@ -203,7 +271,7 @@ namespace SteamCleaner.Core.Tests
         {
             var reports = new LauncherScanner(new FakeSystem()).Scan();
             True(reports.Count == 7, "sete launchers");
-            True(reports.All(r => r.Status == LauncherStatus.NotInstalled && r.Notes.Count == 0),
+            True(reports.All(r => r.Status == LauncherStatus.NotInstalled && (r.Notes.Count == 0 || r.Launcher == "Epic Games")),
                 "nada encontrado: " + ReportText.Build(reports, null));
         }
 
@@ -291,7 +359,7 @@ namespace SteamCleaner.Core.Tests
             const string client = @"C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher";
             const string game = client + @"\games\Assassin's Creed";
             var pc = new FakeSystem().Reg(M32, @"SOFTWARE\Ubisoft\Launcher", "InstallDir", client)
-                .Sized(game + @"\Videos\intro.bik", 9).Sized(game + @"\Support\Videos\intro.bik", 9).Sized(game + @"\Support\manual.pdf", 9)
+                .Sized(game + @"\AssassinsCreed_Dx9.exe", 9).Sized(game + @"\Videos\intro.bik", 9).Sized(game + @"\Support\Videos\intro.bik", 9).Sized(game + @"\Support\manual.pdf", 9)
                 .Sized(game + @"\Support\DirectX\DXSETUP.exe", 5);
             var plan = Plan(pc);
             True(plan.Items.Count == 1 && plan.Items[0].Path.EndsWith("DXSETUP.exe"), string.Join(" | ", plan.Items.Select(i => i.Path)));

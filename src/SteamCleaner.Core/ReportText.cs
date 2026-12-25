@@ -32,7 +32,7 @@ namespace SteamCleaner.Core
         /// <summary>Plain text to paste elsewhere. The Windows user name is hidden from the paths.</summary>
         public static string Build(IReadOnlyList<LauncherReport> reports, string userProfile, CleanupPlan plan = null)
         {
-            var text = new StringBuilder("Steam Cleaner 3.2, relatório\r\n");
+            var text = new StringBuilder("Steam Cleaner 3.3, relatório\r\n");
             text.Append(Summary(reports)).Append("\r\n");
             foreach (var report in reports)
             {
@@ -100,7 +100,7 @@ namespace SteamCleaner.Core
                 case CleanupKind.Downloads:
                     return "Descargas e atualizações que ficaram a meio.";
                 default:
-                    return "Pastas que já não pertencem a nenhum jogo instalado na Steam.";
+                    return "Pastas que já não pertencem a nenhum jogo instalado.";
             }
         }
 

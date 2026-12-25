@@ -26,6 +26,7 @@ namespace SteamCleaner.Core
     public sealed class LauncherReport
     {
         private readonly List<DetectedGame> games = new List<DetectedGame>();
+        private readonly List<DetectedGame> leftovers = new List<DetectedGame>();
         private readonly List<string> notes = new List<string>();
 
         public LauncherReport(string launcher)
@@ -36,6 +37,9 @@ namespace SteamCleaner.Core
         public string Launcher { get; }
         public bool Installed { get; set; }
         public IReadOnlyList<DetectedGame> Games => games;
+
+        /// <summary>Folders of games that are no longer installed.</summary>
+        public IReadOnlyList<DetectedGame> Leftovers => leftovers;
 
         /// <summary>What was read and what went wrong, in the words shown to the user.</summary>
         public IReadOnlyList<string> Notes => notes;
@@ -58,6 +62,22 @@ namespace SteamCleaner.Core
         public void Add(string name, string path)
         {
             if (WinPath.Normalize(path) != null && !Has(path)) games.Add(new DetectedGame(name, path));
+        }
+
+        /// <summary>For records that outlive the game: without a program inside, the folder is only a leftover.</summary>
+        public void AddIfInstalled(ISystemView system, string name, string path)
+        {
+            path = WinPath.Normalize(path);
+            if (path == null || Has(path) ||
+                leftovers.Any(l => string.Equals(l.Path, path, StringComparison.OrdinalIgnoreCase))) return;
+            if (GameFolder.HasProgram(system, path))
+            {
+                Add(name, path);
+                return;
+            }
+            var leftover = new DetectedGame(name, path);
+            leftovers.Add(leftover);
+            Note(leftover.Name + " já não está instalado; só ficou a pasta " + path);
         }
 
         internal int RemoveGames(Predicate<DetectedGame> match) => games.RemoveAll(match);

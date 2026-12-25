@@ -60,6 +60,15 @@ namespace SteamCleaner.Core.Cleanup
                 }
             }
 
+            foreach (var leftover in reports.SelectMany(r => r.Leftovers))
+            {
+                // Never a drive, a link or a folder that also holds an installed game.
+                if (WinPath.IsRoot(leftover.Path) || system.IsLinkSafe(leftover.Path) ||
+                    reports.SelectMany(r => r.Games).Any(g => g.Path.StartsWith(leftover.Path + "\\",
+                        StringComparison.OrdinalIgnoreCase))) continue;
+                planner.AddLeftover(leftover.Name, leftover.Path);
+            }
+
             if (steam != null)
             {
                 progress?.Invoke("ficheiros temporários da Steam");

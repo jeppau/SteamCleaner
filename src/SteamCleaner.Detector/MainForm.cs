@@ -326,7 +326,8 @@ namespace SteamCleaner.Detector
 
         private bool SteamIsClosed(IEnumerable<CleanupItem> chosen)
         {
-            if (chosen.All(i => i.Kind == CleanupKind.Installers)) return true;
+            if (!chosen.Any(i => i.Kind != CleanupKind.Installers &&
+                                 i.Path.IndexOf(@"\steamapps\", StringComparison.OrdinalIgnoreCase) >= 0)) return true;
             while (Process.GetProcessesByName("steam").Length > 0)
             {
                 if (MessageBox.Show(this, "Fecha primeiro a Steam (menu Steam, Sair) e carrega em Repetir.", Text,

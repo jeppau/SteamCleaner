@@ -20,14 +20,14 @@ namespace SteamCleaner.Core.Launchers
                     var path = WinPath.Normalize(system.GetRegistryValue(root, Installs + "\\" + id, "InstallDir"));
                     if (path == null) report.Note("Registo sem pasta: jogo n.º " + id);
                     else if (system.DirectoryExists(path))
-                        report.Add(UninstallEntries.DisplayName(system, "Uplay Install " + id), path);
+                        report.AddIfInstalled(system, UninstallEntries.DisplayName(system, "Uplay Install " + id), path);
                     else report.Note("Pasta não encontrada: " + path);
                 }
 
                 // Games whose registry entry was lost, for example after reinstalling Windows.
                 if (client == null) continue;
                 foreach (var folder in system.GetDirectories(WinPath.Combine(client, "games")))
-                    report.Add(null, folder);
+                    report.AddIfInstalled(system, null, folder);
             }
         }
     }

@@ -19,7 +19,7 @@ namespace SteamCleaner.Core.Launchers
                     var name = system.GetRegistryValue(root, key, "gameName") ?? id;
                     var path = WinPath.Normalize(system.GetRegistryValue(root, key, "path"));
                     if (path == null) report.Note("Registo sem pasta: " + name);
-                    else if (system.DirectoryExists(path)) report.Add(name, path);
+                    else if (system.DirectoryExists(path)) report.AddIfInstalled(system, name, path);
                     else report.Note("Pasta não encontrada: " + name + " (" + path + ")");
                 }
             }
