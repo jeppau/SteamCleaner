@@ -29,6 +29,9 @@ namespace SteamCleaner.Core.Launchers
                 report.Installed = true;
                 report.Add(entry.Key, entry.Value);
             }
+
+            if (report.Installed && report.Games.Count == 0)
+                report.Note("A lista da Battle.net e a do Windows não têm nenhum jogo instalado.");
         }
 
         private static void AddProduct(ISystemView system, ProtobufMessage product, LauncherReport report)

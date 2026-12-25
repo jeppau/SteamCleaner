@@ -363,15 +363,17 @@ namespace SteamCleaner.Core.Tests
         {
             const string apps = SteamRoot + @"\steamapps\";
             var pc = CleanPc("Jogo");
-            pc.Sized(Common + @"Jogo\Jogo.exe", 50).Sized(apps + @"shadercache\1\fozpipelinesv4\a.foz", 100)
-                .Sized(apps + @"shadercache\999\a.foz", 10).Sized(apps + @"downloading\1\x", 20).Sized(apps + @"downloading\state_1_2.patch", 5)
+            pc.Sized(Common + @"Jogo\Jogo.exe", 50).Sized(apps + @"shadercache\1\fozpipelinesv4\a.foz", 3 << 20)
+                .Sized(apps + @"shadercache\999\a.foz", 2 << 20).Sized(apps + @"shadercache\5\a.foz", 1000).Sized(apps + @"downloading\1\x", 20).Sized(apps + @"downloading\state_1_2.patch", 5)
                 .Sized(Common + @"Jogo Antigo\save.dat", 30).Sized(Common + @"Steamworks Shared\_CommonRedist\vcredist\2012\vcredist_x86.exe", 40)
                 .Sized(Common + @"Steam Controller Configs\a.vdf", 5).Folder(Common + "Pasta Vazia")
-                .Sized(apps + @"workshop\content\1\5\mod.vpk", 60).Sized(apps + @"workshop\content\999\5\mod.vpk", 70);
+                .Sized(apps + @"workshop\content\1\5\mod.vpk", 60).Sized(apps + @"workshop\content\999\5\mod.vpk", 70)
+                // Controller layouts, found in a real report: they belong to Steam.
+                .Sized(apps + @"workshop\content\241100\7\layout.bin", 80);
             var plan = Plan(pc);
             var actual = plan.Items.Select(i => i.Kind + " " + i.Path.Substring(apps.Length) + " " + i.Size + (i.Suggested ? " s" : " r")).OrderBy(x => x, StringComparer.Ordinal);
             var expected = new[] { @"Downloads downloading\1 20 r", @"Leftovers common\Jogo Antigo 30 r", @"Leftovers workshop\content\999 70 r",
-                @"ShaderCache shadercache\1 100 s", @"ShaderCache shadercache\999 10 s" };
+                @"ShaderCache shadercache\1 3145728 s", @"ShaderCache shadercache\999 2097152 s" };
             True(actual.SequenceEqual(expected), string.Join(" | ", actual));
         }
 
@@ -409,17 +411,112 @@ namespace SteamCleaner.Core.Tests
             True(plan.Notes.Any(n => n.Contains("Segredo")) && plan.Notes.Any(n => n.Contains("Xbox")), string.Join(" | ", plan.Notes));
         }
 
-        public static void The_simulation_report_is_readable()
+        public static void Leftovers_with_saves_or_mods_are_set_apart()
+        {
+            var pc = CleanPc("Jogo");
+            pc.Sized(Common + @"XCom UFO Defense\XCOM\GAME_1\SAVEINFO.DAT", 5).Sized(Common + @"skyrim\Data\a.ess", 5)
+                .Sized(Common + @"Com Pasta\Profiles\1.dat", 5).Sized(Common + @"Fallout 4\Mods\x.esp", 5)
+                .Sized(Common + @"Ambos\mods\x", 5).Sized(Common + @"Ambos\saves\y", 5)
+                .Sized(Common + @"Saves\log.txt", 5).Sized(Common + @"Dead Cells\log.txt", 5);
+            var plan = Plan(pc);
+            Func<LeftoverContents, string> names = c => string.Join(",", plan.Items.Where(i => i.Contents == c).Select(i => i.Owner).OrderBy(n => n, StringComparer.Ordinal));
+            True(names(LeftoverContents.Saves) == "Ambos,Com Pasta,XCom UFO Defense,skyrim", names(LeftoverContents.Saves));
+            True(names(LeftoverContents.Mods) == "Fallout 4", names(LeftoverContents.Mods));
+            True(names(LeftoverContents.None) == "Dead Cells,Saves", names(LeftoverContents.None));
+            True(plan.Items.All(i => !i.Suggested), "nenhum resto é sugerido");
+        }
+
+        // Cleaning itself
+
+        public static void Cleaning_moves_only_what_was_chosen()
+        {
+            var pc = CleaningPc();
+            var plan = Plan(pc);
+            var bin = new FakeBin(pc);
+            var result = CleanupRunner.Run(pc, plan.Items.Where(i => i.Owner == "Antigo" || i.Path.EndsWith("vcredist_x64.exe")), Plan(pc), bin);
+            True(result.Moved == 2 && result.MovedSize == 12 && result.Problems.Count == 0, string.Join(" | ", result.Problems));
+            True(bin.Moved.OrderBy(p => p).SequenceEqual(new[] { Common + "Antigo", Common + @"Jogo\Redist\vcredist_x64.exe" }), string.Join(" | ", bin.Moved));
+            True(pc.FileExists(Common + @"Jogo\Jogo.exe") && pc.FileExists(Common + @"Jogo\Redist\oalinst.exe"), "o resto fica");
+        }
+
+        public static void Cleaning_leaves_alone_what_changed_since_the_search()
+        {
+            var pc = CleaningPc();
+            var chosen = Plan(pc).Items.ToList();
+            // The old game is installed again and one installer is replaced by a different file.
+            pc.File(SteamRoot + @"\steamapps\appmanifest_2.acf", "\"AppState\"{\"appid\" \"2\" \"name\" \"Antigo\" \"installdir\" \"Antigo\"}")
+                .Sized(Common + @"Jogo\Redist\vcredist_x64.exe", 6);
+            var bin = new FakeBin(pc);
+            var result = CleanupRunner.Run(pc, chosen, Plan(pc), bin);
+            True(bin.Moved.SequenceEqual(new[] { Common + @"Jogo\Redist\oalinst.exe" }), string.Join(" | ", bin.Moved));
+            True(result.Moved == 1 && result.Problems.Count == 2, string.Join(" | ", result.Problems));
+        }
+
+        public static void Cleaning_reports_failures_and_carries_on()
+        {
+            var pc = CleaningPc();
+            var plan = Plan(pc);
+            var refused = CleanupRunner.Run(pc, plan.Items, plan, new FakeBin(pc) { Refuse = "vcredist" });
+            True(refused.Moved == 2 && refused.Problems.Count == 1 && refused.Problems[0].Contains("em uso"), string.Join(" | ", refused.Problems));
+            pc = CleaningPc();
+            plan = Plan(pc);
+            var ignored = CleanupRunner.Run(pc, plan.Items, plan, new FakeBin(pc) { Ignore = true });
+            True(ignored.Moved == 0 && ignored.MovedSize == 0 && ignored.Problems.Count == 3, "não diz que moveu o que ainda lá está");
+        }
+
+        public static void Cleaning_never_passes_a_dangerous_path_to_windows()
+        {
+            foreach (var path in new[] { null, "", @"C:\", @"D:\Jogos", @"Jogos\a\b", @"\\servidor\a\b\c", @"D:\Jogos\*\a", @"D:\a\..\b\c",
+                @"D:\Jogos\a\", "D:\\a\\b\\c\0D:\\x", @"D:\a\b?\c" })
+            {
+                var pc = new FakeSystem();
+                var bin = new FakeBin(pc);
+                var plan = new CleanupPlan();
+                var item = new CleanupItem(CleanupKind.Leftovers, "x", path, true, 5, "x");
+                plan.Add(item);
+                CleanupRunner.Run(pc, new[] { item }, plan, bin);
+                True(bin.Moved.Count == 0, "aceitou " + path);
+            }
+        }
+
+        public static void The_report_is_readable()
         {
             var pc = CleanPc("Jogo");
             pc.Sized(Common + @"Jogo\Redist\vcredist_x64.exe", 3 << 20);
             var reports = new LauncherScanner(pc).Scan();
             var text = ReportText.Build(reports, null, CleanupPlanner.Build(pc, reports));
-            True(text.Contains("nada foi apagado") && text.Contains("Sugerido: 3 MB") && text.Contains("vcredist_x64.exe"), text);
+            True(text.Contains("Sugerido: 3 MB") && text.Contains("vcredist_x64.exe"), text);
             True(ReportText.Size(23L * (1 << 30) / 10) == "2,3 GB", ReportText.Size(23L * (1 << 30) / 10));
         }
 
         // Helpers
+
+        /// <summary>A game with two installers and the remains of another one.</summary>
+        private static FakeSystem CleaningPc() => CleanPc("Jogo").Sized(Common + @"Jogo\Jogo.exe", 9)
+            .Sized(Common + @"Jogo\Redist\vcredist_x64.exe", 5).Sized(Common + @"Jogo\Redist\oalinst.exe", 3)
+            .Sized(Common + @"Antigo\log.txt", 7);
+
+        private sealed class FakeBin : IRecycleBin
+        {
+            private readonly FakeSystem pc;
+
+            public FakeBin(FakeSystem pc)
+            {
+                this.pc = pc;
+            }
+
+            public List<string> Moved { get; } = new List<string>();
+            public string Refuse { get; set; }
+            public bool Ignore { get; set; }
+
+            public void Recycle(string path)
+            {
+                if (Refuse != null && path.Contains(Refuse)) throw new System.IO.IOException("em uso");
+                if (Ignore) return;
+                Moved.Add(path);
+                pc.Remove(path);
+            }
+        }
 
         private static FakeSystem CleanPc(string game)
         {

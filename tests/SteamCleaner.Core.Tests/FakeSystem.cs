@@ -100,6 +100,15 @@ namespace SteamCleaner.Core.Tests
             return this;
         }
 
+        public void Remove(string path)
+        {
+            foreach (var file in files.Keys.Where(f => Inside(f, path)).ToList()) files.Remove(file);
+            folders.RemoveWhere(f => Inside(f, path));
+        }
+
+        private static bool Inside(string item, string path)
+            => Same(item, path) || item.StartsWith(path + "\\", StringComparison.OrdinalIgnoreCase);
+
         public FakeSystem Sized(string path, int size) => File(path, new byte[size]);
 
         public IReadOnlyList<string> GetDrives() => Drives;

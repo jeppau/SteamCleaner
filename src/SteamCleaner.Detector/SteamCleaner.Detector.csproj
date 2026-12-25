@@ -2,7 +2,9 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <RootNamespace>SteamCleaner.Detector</RootNamespace>
-    <AssemblyName>SteamCleanerSimulador</AssemblyName>
+    <AssemblyName>SteamCleaner</AssemblyName>
+    <!-- Fixes the memory layout of the structure handed to the Windows shell. -->
+    <PlatformTarget>x64</PlatformTarget>
     <ApplicationIcon>..\..\SteamCleaner\noun_131514_cc.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>

@@ -56,6 +56,8 @@ namespace SteamCleaner.Core.Launchers
             }
 
             if (report.Games.Count > 0) report.Installed = true;
+            else if (report.Installed)
+                report.Note("Não há jogos da EA no registo do Windows nem nas pastas habituais.");
         }
 
         private static bool IsEaGame(ISystemView system, string folder)

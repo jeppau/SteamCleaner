@@ -32,7 +32,7 @@ namespace SteamCleaner.Core
         /// <summary>Plain text to paste elsewhere. The Windows user name is hidden from the paths.</summary>
         public static string Build(IReadOnlyList<LauncherReport> reports, string userProfile, CleanupPlan plan = null)
         {
-            var text = new StringBuilder("Steam Cleaner 3.1, relatório\r\n");
+            var text = new StringBuilder("Steam Cleaner 3.2, relatório\r\n");
             text.Append(Summary(reports)).Append("\r\n");
             foreach (var report in reports)
             {
@@ -47,7 +47,7 @@ namespace SteamCleaner.Core
 
         private static void AppendPlan(StringBuilder text, CleanupPlan plan)
         {
-            text.Append("\r\nSIMULAÇÃO DE LIMPEZA (nada foi apagado)\r\n").Append(PlanSummary(plan)).Append("\r\n");
+            text.Append("\r\nO QUE PODIA SER LIMPO\r\n").Append(PlanSummary(plan)).Append("\r\n");
             foreach (var kind in plan.Items.GroupBy(i => i.Kind).OrderBy(g => g.Key))
             {
                 text.Append("\r\n").Append(Title(kind.Key)).Append(": ").Append(Size(kind.Sum(i => i.Size))).Append("\r\n");
@@ -62,12 +62,15 @@ namespace SteamCleaner.Core
                         text.Append("  ").Append(string.Join(", ", folder.Take(4).Select(i => WinPath.Name(i.Path))));
                         if (folder.Count() > 4) text.Append(" e mais ").Append(folder.Count() - 4);
                     }
-                    if (!first.Suggested) text.Append("  (rever)");
+                    if (!first.Suggested) text.Append("  (rever").Append(Contents(first.Contents)).Append(")");
                     text.Append("\r\n");
                 }
             }
             foreach (var note in plan.Notes) text.Append("  * ").Append(note).Append("\r\n");
         }
+
+        private static string Contents(LeftoverContents contents)
+            => contents == LeftoverContents.Saves ? ": saves" : contents == LeftoverContents.Mods ? ": mods" : "";
 
         public static string PlanSummary(CleanupPlan plan)
         {

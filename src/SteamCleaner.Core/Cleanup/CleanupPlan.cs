@@ -11,10 +11,19 @@ namespace SteamCleaner.Core.Cleanup
         Leftovers
     }
 
+    /// <summary>What a leftover folder seems to hold. Anything but None is never ticked along with the rest.</summary>
+    public enum LeftoverContents
+    {
+        None,
+        Mods,
+        Saves
+    }
+
     /// <summary>One file or one whole folder that could be cleaned.</summary>
     public sealed class CleanupItem
     {
-        public CleanupItem(CleanupKind kind, string owner, string path, bool isFolder, long size, string caution = null)
+        public CleanupItem(CleanupKind kind, string owner, string path, bool isFolder, long size, string caution = null,
+            LeftoverContents contents = LeftoverContents.None)
         {
             Kind = kind;
             Owner = owner;
@@ -22,6 +31,7 @@ namespace SteamCleaner.Core.Cleanup
             IsFolder = isFolder;
             Size = size;
             Caution = caution;
+            Contents = contents;
         }
 
         public CleanupKind Kind { get; }
@@ -35,6 +45,8 @@ namespace SteamCleaner.Core.Cleanup
 
         /// <summary>Why a person should look before choosing it, or null when it can be suggested.</summary>
         public string Caution { get; }
+
+        public LeftoverContents Contents { get; }
 
         public bool Suggested => Caution == null;
     }

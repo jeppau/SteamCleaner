@@ -3,6 +3,7 @@
     <RootNamespace>SteamCleaner.Core</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="SteamCleaner.Core.Tests" />
     <Reference Include="System.Runtime.Serialization" />
   </ItemGroup>
 </Project>

@@ -12,8 +12,20 @@ namespace SteamCleaner.Core.Cleanup
         private const int InstallerDepth = 5;
         private const int SizeDepth = 64;
 
+        // Many games leave a cache of a few bytes; listing those would only hide what matters.
+        private const long SmallestCache = 1 << 20;
+
         // Folders Steam itself keeps next to the games.
         private static readonly string[] SteamFolders = { "Steamworks Shared", "Steam Controller Configs" };
+
+        // The Workshop number of the controller layouts, which belong to Steam and not to a game.
+        private const string ControllerConfigs = "241100";
+
+        private static readonly string[] SaveFolders =
+            { "save", "saves", "saved", "savegame", "savegames", "savedgames", "saved games", "profile", "profiles", "userdata" };
+
+        private static readonly string[] SaveExtensions = { ".sav", ".save", ".ess", ".fos", ".sl2" };
+        private static readonly string[] ModFolders = { "mod", "mods", "addons", "plugins", "custom", "workshop" };
 
         private readonly ISystemView system;
         private readonly CleanupPlan plan = new CleanupPlan();
@@ -95,11 +107,19 @@ namespace SteamCleaner.Core.Cleanup
             foreach (var library in steam.Libraries)
             {
                 foreach (var folder in AppFolders(library.Apps, "shadercache"))
-                    AddFolder(CleanupKind.ShaderCache, Owner(installed, folder), folder, null);
+                {
+                    var size = Size(folder, 0);
+                    if (size >= SmallestCache)
+                        plan.Add(new CleanupItem(CleanupKind.ShaderCache, Owner(installed, folder), folder, true, size));
+                }
 
                 foreach (var folder in AppFolders(library.Apps, "downloading").Concat(AppFolders(library.Apps, "temp")))
-                    AddFolder(CleanupKind.Downloads, Owner(installed, folder), folder,
-                        "Pode ser um download em pausa. Se apagares, a Steam recomeça do zero.");
+                {
+                    var size = Size(folder, 0);
+                    if (size > 0)
+                        plan.Add(new CleanupItem(CleanupKind.Downloads, Owner(installed, folder), folder, true, size,
+                            "Pode ser um download em pausa. Se o apagares, a Steam recomeça do zero."));
+                }
             }
 
             if (!steam.Complete)
@@ -109,25 +129,24 @@ namespace SteamCleaner.Core.Cleanup
                 return;
             }
 
-            const string caution = "Confirma que já não usas isto: pode ter saves, mods ou jogos copiados à mão.";
             foreach (var library in steam.Libraries)
             {
                 var known = new HashSet<string>(library.Installed.Select(a => WinPath.Name(a.Path))
                     .Concat(SteamFolders), StringComparer.OrdinalIgnoreCase);
                 foreach (var folder in Folders(WinPath.Combine(library.Apps, "common")))
                     if (!known.Contains(WinPath.Name(folder)))
-                        AddFolder(CleanupKind.Leftovers, WinPath.Name(folder), folder, caution);
+                        AddLeftover(WinPath.Name(folder), folder);
 
                 foreach (var folder in AppFolders(library.Apps, "workshop", "content"))
-                    if (!installed.ContainsKey(WinPath.Name(folder)))
-                        AddFolder(CleanupKind.Leftovers, "Workshop de um jogo desinstalado (" + WinPath.Name(folder) + ")",
-                            folder, caution);
+                    if (!installed.ContainsKey(WinPath.Name(folder)) && WinPath.Name(folder) != ControllerConfigs)
+                        AddLeftover("Workshop de um jogo desinstalado (" + WinPath.Name(folder) + ")", folder);
             }
         }
 
         private static string Owner(IReadOnlyDictionary<string, string> installed, string folder)
         {
             var id = WinPath.Name(folder);
+            if (id == "0") return "Steam (geral)";
             return installed.TryGetValue(id, out var name) && !string.IsNullOrWhiteSpace(name)
                 ? name
                 : "Jogo desinstalado (" + id + ")";
@@ -140,14 +159,49 @@ namespace SteamCleaner.Core.Cleanup
             return Folders(parent).Where(f => WinPath.Name(f).All(c => c >= '0' && c <= '9'));
         }
 
-        private void AddFolder(CleanupKind kind, string owner, string folder, string caution)
+        private void AddLeftover(string owner, string folder)
         {
-            var size = Size(folder, 0);
-            if (size > 0) plan.Add(new CleanupItem(kind, owner, folder, true, size, caution));
+            var contents = LeftoverContents.None;
+            var size = Size(folder, 0, path =>
+            {
+                // Only what is inside counts: a game may itself be called "Saves".
+                var found = Contents(path.Substring(folder.Length));
+                if (found > contents) contents = found;
+            });
+            if (size == 0) return;
+            plan.Add(new CleanupItem(CleanupKind.Leftovers, owner, folder, true, size,
+                contents == LeftoverContents.Saves
+                    ? "Parece ter saves. Abre a pasta e confirma antes de a escolheres."
+                    : contents == LeftoverContents.Mods
+                        ? "Parece ter mods ou ficheiros que juntaste à mão. Confirma antes de a escolheres."
+                        : "Não vi saves nem mods, mas dá uma vista de olhos se o jogo ainda te interessa.",
+                contents));
         }
 
-        private long Size(string folder, int depth)
-            => Files(folder).Sum(f => f.Size) + (depth < SizeDepth ? Folders(folder).Sum(f => Size(f, depth + 1)) : 0);
+        /// <summary>Errs on the side of calling something a save: any file with "save" in its name counts.</summary>
+        private static LeftoverContents Contents(string relativePath)
+        {
+            var parts = relativePath.Split(new[] { '\\' }, StringSplitOptions.RemoveEmptyEntries);
+            var file = parts[parts.Length - 1];
+            var folders = parts.Take(parts.Length - 1).ToList();
+            if (file.IndexOf("save", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                SaveExtensions.Any(e => file.EndsWith(e, StringComparison.OrdinalIgnoreCase)) ||
+                folders.Any(f => SaveFolders.Contains(f, StringComparer.OrdinalIgnoreCase))) return LeftoverContents.Saves;
+            return folders.Any(f => ModFolders.Contains(f, StringComparer.OrdinalIgnoreCase))
+                ? LeftoverContents.Mods
+                : LeftoverContents.None;
+        }
+
+        private long Size(string folder, int depth, Action<string> visit = null)
+        {
+            long size = 0;
+            foreach (var file in Files(folder))
+            {
+                size += file.Size;
+                visit?.Invoke(file.Path);
+            }
+            return size + (depth < SizeDepth ? Folders(folder).Sum(f => Size(f, depth + 1, visit)) : 0);
+        }
 
         private IReadOnlyList<FileEntry> Files(string folder) => Try(folder, () => system.GetFileSizes(folder));
 
